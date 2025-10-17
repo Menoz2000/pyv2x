@@ -197,12 +197,12 @@ class V2xMsg:
         return self._spec.encode(self.name, self.as_dict())
 
 
-files = ["./asn/cam/CAM-PDU-Descriptions.asn", "./asn/cam/cdd/ITS-Container.asn"]
-spec = V2xAsnP.new("CAM", files)
-CAM = spec.create_class()
+# files = ["./asn/cam/CAM-PDU-Descriptions.asn", "./asn/cam/cdd/ITS-Container.asn"]
+# spec = V2xAsnP.new("CAM", files)
+# CAM = spec.create_class()
 
-prova = CAM(protocolVersion=2, messageID=2, stationID=4316, stationType=15, generationDeltaTime=10000, latitude=446560626, longitude=109214040, altitudeValue=9650, speedValue=2777)
-print(dict(prova))
-print(prova.as_dict())
-print(prova.encode())
-exit()
+# prova = CAM(protocolVersion=2, messageID=2, stationID=4316, stationType=15, generationDeltaTime=10000, latitude=446560626, longitude=109214040, altitudeValue=9650, speedValue=2777)
+# print(dict(prova))
+# print(prova.as_dict())
+# print(prova.encode())
+# exit()
