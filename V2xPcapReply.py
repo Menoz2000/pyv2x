@@ -1,6 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 import asyncio
 import time
 import sys
@@ -12,7 +9,6 @@ import asn1tools
 import pyshark
 from pyshark.packet import packet as pyshark_packet
 
-# I tuoi moduli/definizioni
 from pyv2x.etsi import ETSI, V2xTMsg
 from pyv2x.v2x_cam import CAM
 from pyv2x.v2x_denm import DENM
@@ -21,26 +17,30 @@ PATH_PCAP = "./20250724_test.pcap"
 CAM_FILES = ["./asn/cam/CAM-PDU-Descriptions.asn", "./asn/cam/cdd/ITS-Container.asn"]
 DENM_FILES = ["./asn/denm/DENM-PDU-Descriptions.asn","./asn/denm/cdd/ITS-Container.asn"]
 
+# inserisci un valore in SOURCE_REQUESTED per leggere i pacchetti dal pcap relativi a un'unica sorgente, altrimenti lascia None
+# SOURCE_REQUESTED = None
+SOURCE_REQUESTED = '78:5e:e8:50:0b:21'
+
+OTHER_DF = "" if SOURCE_REQUESTED == None else f" && wlan.sa == {SOURCE_REQUESTED}"
+
 REQUIRED = ["pcap_path", "camasn", "denmasn"]
 
 @typechecked
 class V2xPcapReply:
 
     def __init__(self, **kwargs):
-        # parametri attesi
-        if not all(k in kwargs for k in REQUIRED):
-            self._path_pcap = PATH_PCAP
-            self.cparser = asn1tools.compile_files(CAM_FILES)
-            self.dparser = asn1tools.compile_files(DENM_FILES)   
-        else:
-            self.__dict__.update(kwargs)
-            self.cparser = asn1tools.compile_files(self.camasn)
-            self.dparser = asn1tools.compile_files(self.denmasn)        
-
-        if not isinstance(self.cparser, asn1tools.compiler.Specification):
+        if not REQUIRED[0] in kwargs: self._path_pcap = PATH_PCAP
+        if not REQUIRED[1] in kwargs: self._camasn = CAM_FILES
+        if not REQUIRED[2] in kwargs: self._denmasn = DENM_FILES 
+    
+        self.__dict__.update(kwargs)
+        
+        self._cparser = asn1tools.compile_files(self._camasn)
+        if not isinstance(self._cparser, asn1tools.compiler.Specification):
             raise Exception("cparser not created")
-
-        if not isinstance(self.dparser, asn1tools.compiler.Specification):
+        
+        self._dparser = asn1tools.compile_files(self._denmasn)        
+        if not isinstance(self._dparser, asn1tools.compiler.Specification):
             raise Exception("dparser not created")
 
         # maxsize = 0 -> unlimited queue
@@ -54,8 +54,7 @@ class V2xPcapReply:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._cap: pyshark.FileCapture | None = None
 
-        # CAM: btp.type==2 ; DENM: btp.type==3
-        self.display_filter = kwargs.get("display_filter", "(btp.type == 2) || (btp.type == 3)")
+        self.display_filter = kwargs.get("display_filter", "its" + OTHER_DF)
 
 
     def start(self, daemon: bool = True) -> None:
@@ -97,8 +96,8 @@ class V2xPcapReply:
         if self._reader_thr:
             self._reader_thr.join(timeout=timeout)
 
-    def queue_is_empty(self) -> bool:
-        return self._queue.empty()
+    def len_queue(self) -> int:
+        return self._queue.qsize()
 
     def get_nowait(self) -> pyshark_packet.Packet | object | None:
         try:
@@ -132,6 +131,7 @@ class V2xPcapReply:
             pass
         print("[V2xPcapReply] cleaned up")
 
+
     def _run_reader(self):
         
         self._loop = asyncio.new_event_loop()
@@ -144,10 +144,12 @@ class V2xPcapReply:
                 display_filter=self.display_filter,
                 keep_packets=False,   # evitare accumulo di pacchetti in RAM
             )
+            self._cap.set_debug()
         except Exception as e:
             print(f"[V2xPcapReply] error opening pcap: {e}", file=sys.stderr)
             return
         
+
         print(f"[V2xPcapReply] reading from {self._path_pcap}...")
 
         try:
@@ -159,12 +161,13 @@ class V2xPcapReply:
                 msg = None
                 try:
                     nh = ETSI.get_message_id(pkt)
+                    # print(pkt)
                     match nh:
                         case V2xTMsg.ETSI_CAM:
-                            msg = ETSI.format_msg(self.cparser, CAM, **dict(CAM(flat=pkt)))
+                            msg = ETSI.format_msg(self._cparser, CAM, **dict(CAM(flat=pkt)))
                         case V2xTMsg.ETSI_DENM:
                             continue
-                            msg = ETSI.format_msg(self.dparser, DENM, **dict(DENM(flat=pkt)))
+                            msg = ETSI.format_msg(self._dparser, DENM, **dict(DENM(flat=pkt)))
                         case _:
                             continue
                 except Exception as e:
@@ -187,3 +190,8 @@ class V2xPcapReply:
                 self._restart_evt.clear()
                 time.sleep(1.0)
                 self.start()
+
+# rep = V2xPcapReply()
+# rep.start()
+# time.sleep(1.0)
+# rep.stop()
